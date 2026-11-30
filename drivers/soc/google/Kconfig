@@ -96,6 +96,7 @@ config GS201_AOC_ALSA
 
 source "drivers/soc/google/cpif/Kconfig"
 source "drivers/soc/google/gnssif_spi/Kconfig"
+source "drivers/soc/google/iif/Kconfig"
 
 endmenu
 

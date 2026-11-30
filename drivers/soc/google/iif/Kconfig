@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config GOOGLE_IIF
+	tristate "Google Tensor Inter-IP Fence (IIF) & DMA-fence bridge"
+	depends on ARCH_EXYNOS || COMPILE_TEST
+	select DMA_SHARED_BUFFER
+	default m if ARCH_EXYNOS
+	help
+	  Inter-IP Fence (IIF) core synchronization primitives and event-driven
+	  dma_fence bridge for Google Tensor accelerators. Replaces per-command
+	  kthread waiters with direct dma_fence callbacks and cold-path timers,
+	  avoiding scheduler jitter and rapid-teardown -ERESTARTSYS races.
+
+config GOOGLE_IIF_KUNIT_TEST
+	bool "KUnit tests for Google Tensor IIF DMA-fence bridge" if !KUNIT_ALL_TESTS
+	depends on GOOGLE_IIF && KUNIT
+	default KUNIT_ALL_TESTS
+	help
+	  Enables KUnit coverage for the Google Tensor IIF DMA-fence bridge,
+	  verifying signal-before-add_callback, timeout vs late-signal races,
+	  cancellation error propagation (-ECANCELED), and poll gating via
+	  IIF_FLAGS_DISABLE_POLL.
