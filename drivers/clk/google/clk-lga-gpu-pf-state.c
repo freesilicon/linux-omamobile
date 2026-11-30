@@ -17,9 +17,11 @@
 #include <linux/errno.h>
 #include <linux/io.h>
 #include <linux/iopoll.h>
+#include <linux/limits.h>
 #include <linux/minmax.h>
 #include <linux/mod_devicetable.h>
 #include <linux/module.h>
+#include <linux/moduleparam.h>
 #include <linux/mutex.h>
 #include <linux/of.h>
 #include <linux/of_platform.h>
@@ -67,6 +69,23 @@
 #define LGA_GPU_FABRIC_TRIG_OFF		0x40U
 #define LGA_GPU_FABRIC_ENABLE_BIT	BIT(15)
 #define LGA_GPU_FABRIC_MAX_STATES	32U
+#define LGA_GPU_FABRIC_MIN_UNSET	UINT_MAX
+
+static bool fabric_vote_enable = true;
+module_param(fabric_vote_enable, bool, 0644);
+MODULE_PARM_DESC(fabric_vote_enable,
+		 "Enable GPU-coupled 3-bus IRM fabric voting (FABHBW/MEMSS/GMC; default true)");
+
+static unsigned int fabric_vote_min_levels[3] = {
+	LGA_GPU_FABRIC_MIN_UNSET,
+	LGA_GPU_FABRIC_MIN_UNSET,
+	LGA_GPU_FABRIC_MIN_UNSET,
+};
+
+static unsigned int nr_fabric_vote_min_levels;
+module_param_array(fabric_vote_min_levels, uint, &nr_fabric_vote_min_levels, 0644);
+MODULE_PARM_DESC(fabric_vote_min_levels,
+		 "Override minimum PF-state levels (fabhbw,memss,gmc) where 0 is fastest");
 
 struct lga_gpu_opp {
 	unsigned long freq_hz;
@@ -94,6 +113,7 @@ struct lga_gpu_pf_state {
 
 	unsigned int nr_fabric_states;
 	struct lga_gpu_fabric_vote fabric_votes[LGA_GPU_FABRIC_MAX_STATES];
+	u32 dt_fabric_min_levels[3];
 
 	unsigned long saved_rate;
 	unsigned long min_rate;
@@ -234,19 +254,53 @@ static const struct lga_gpu_opp *lga_gpu_find_by_rate(const struct lga_gpu_pf_st
 	return NULL;
 }
 
+static u32 lga_gpu_fabric_min_level(const struct lga_gpu_pf_state *pf,
+				    unsigned int idx)
+{
+	u32 override = READ_ONCE(fabric_vote_min_levels[idx]);
+
+	if (override != LGA_GPU_FABRIC_MIN_UNSET)
+		return override;
+
+	return pf->dt_fabric_min_levels[idx];
+}
+
 static void lga_gpu_write_fabric_vote(struct lga_gpu_pf_state *pf, u8 level)
 {
-	const struct lga_gpu_fabric_vote *v;
-	u32 val;
+	const struct lga_gpu_fabric_vote *v, *idle;
+	u32 v0, v1, v2, val, trig;
 
-	if (!pf->fabric || level >= pf->nr_fabric_states)
+	if (!pf->fabric || !pf->nr_fabric_states ||
+	    level >= pf->nr_fabric_states)
 		return;
 
-	v = &pf->fabric_votes[level];
+	if (readl_poll_timeout(pf->fabric + LGA_GPU_FABRIC_TRIG_OFF,
+			       trig, trig == 0, 2, 10000)) {
+		dev_warn_ratelimited(pf->dev,
+				     "IRM fabric trigger busy (trig=%#x)\n",
+				     trig);
+		return;
+	}
+
+	idle = &pf->fabric_votes[pf->nr_fabric_states - 1];
+	if (!READ_ONCE(fabric_vote_enable)) {
+		v0 = idle->v0;
+		v1 = idle->v1;
+		v2 = idle->v2;
+	} else {
+		v = &pf->fabric_votes[level];
+		v0 = clamp_t(u32, max(v->v0, lga_gpu_fabric_min_level(pf, 0)),
+			     0U, idle->v0);
+		v1 = clamp_t(u32, max(v->v1, lga_gpu_fabric_min_level(pf, 1)),
+			     0U, idle->v1);
+		v2 = clamp_t(u32, max(v->v2, lga_gpu_fabric_min_level(pf, 2)),
+			     0U, idle->v2);
+	}
+
 	val = LGA_GPU_FABRIC_ENABLE_BIT |
-	      ((v->v0 & 0xfU) << 8) |
-	      ((v->v1 & 0xfU) << 4) |
-	      (v->v2 & 0xfU);
+	      ((v0 & 0xfU) << 8) |
+	      ((v1 & 0xfU) << 4) |
+	      (v2 & 0xfU);
 	writel(val, pf->fabric + LGA_GPU_FABRIC_VOTE_OFF);
 	writel(0x1U, pf->fabric + LGA_GPU_FABRIC_TRIG_OFF);
 }
@@ -442,6 +496,8 @@ static int lga_gpu_pf_state_runtime_suspend(struct device *dev)
 static int lga_gpu_pf_state_runtime_resume(struct device *dev)
 {
 	struct lga_gpu_pf_state *pf = dev_get_drvdata(dev);
+	const struct lga_gpu_opp *opp;
+	u8 cur_level;
 
 	if (pf->saved_rate) {
 		int ret = lga_gpu_set_rate_hw(pf, pf->saved_rate);
@@ -449,7 +505,17 @@ static int lga_gpu_pf_state_runtime_resume(struct device *dev)
 		if (ret)
 			dev_warn(dev, "failed to restore GPU rate %lu Hz (%d)\n",
 				 pf->saved_rate, ret);
+		return 0;
 	}
+
+	mutex_lock(&pf->lock);
+	cur_level = readl(pf->pfsm + LGA_GPU_PFSM_STATUS_OFF) &
+		    LGA_GPU_PFSM_LEVEL_MASK;
+	opp = lga_gpu_find_by_level(pf, cur_level);
+	if (opp)
+		pf->saved_rate = opp->freq_hz;
+	lga_gpu_write_fabric_vote(pf, cur_level);
+	mutex_unlock(&pf->lock);
 	return 0;
 }
 
@@ -486,6 +552,12 @@ static int lga_gpu_pf_state_parse_fabric_votes(struct lga_gpu_pf_state *pf)
 		pf->fabric_votes[i].v2 = raw[i * 3 + 2];
 	}
 	pf->nr_fabric_states = states;
+
+	ret = of_property_read_u32_array(np, "google,fabric-vote-min-levels",
+					 pf->dt_fabric_min_levels, 3);
+	if (ret && ret != -EINVAL)
+		return ret;
+
 	return 0;
 }
 
@@ -529,19 +601,26 @@ static int lga_gpu_pf_state_probe(struct platform_device *pdev)
 	if (ret)
 		return ret;
 
+	platform_set_drvdata(pdev, pf);
+
+	/*
+	 * Enable runtime PM before registering the clock so the common clock
+	 * framework records core->rpm_enabled and runtime-resumes this device
+	 * (and sswrp_gpu_pd) across clk_prepare_enable()/clk_set_rate().
+	 */
+	pm_runtime_set_suspended(dev);
+	ret = devm_pm_runtime_enable(dev);
+	if (ret)
+		return dev_err_probe(dev, ret, "failed to enable runtime PM\n");
+
 	pf->hw.init = &init;
 	ret = devm_clk_hw_register(dev, &pf->hw);
 	if (ret)
 		return dev_err_probe(dev, ret, "failed to register gpu_pf_state_clk\n");
 
-	platform_set_drvdata(pdev, pf);
-
 	ret = devm_of_clk_add_hw_provider(dev, of_clk_hw_simple_get, &pf->hw);
 	if (ret)
 		return dev_err_probe(dev, ret, "failed to register clock provider\n");
-
-	pm_runtime_set_suspended(dev);
-	devm_pm_runtime_enable(dev);
 
 	dev_info(dev, "Laguna GPU PFSM clock ready: %u OPPs (%u enabled, min=%lu MHz)\n",
 		 pf->nr_opps, pf->nr_enabled, pf->min_rate / 1000000UL);
