@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+/*
+ * Clean-room DT overlay enabling gxp-scratchpad-region for direct-mode
+ * Aurora DSP (GXP) bring-up on MCU-oriented base device trees.
+ *
+ * Placement invariant (strictly enforced by gxp_scratchpad_validate_region()):
+ *   gxp-scratchpad (0xa1300000 + 0x60000 = 0xa1360000) stays strictly below
+ *   gxp-secure-data (0xa1400000..0xa1d00000), gxp-fw (0xa1d00000..0xa2000000),
+ *   and gxp-mcu-fw (0xa2000000..0xa2400000).
+ *
+ * Copyright (C) 2026 FreeSilicon Contributors
+ */
+
+/dts-v1/;
+/plugin/;
+
+/ {
+	fragment@0 {
+		target-path = "/reserved-memory";
+
+		__overlay__ {
+			#address-cells = <2>;
+			#size-cells = <1>;
+
+			gxp_scratchpad_reserved: gxp-scratchpad@a1300000 {
+				reg = <0x0 0xa1300000 0x00060000>;
+				no-map;
+			};
+		};
+	};
+
+	fragment@1 {
+		target = <&gxp>;
+
+		__overlay__ {
+			gxp-scratchpad-region = <&gxp_scratchpad_reserved>;
+		};
+	};
+};

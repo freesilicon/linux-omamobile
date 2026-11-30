@@ -7,4 +7,5 @@ obj-$(CONFIG_GS201_CAM_POWER)	+= gs201-cam-power.o
 obj-y				+= aoc/
 obj-y				+= cpif/
 obj-$(CONFIG_EXYNOS_GNSS_IF_SPI)	+= gnssif_spi/
+obj-y				+= gxp/
 obj-y				+= iif/

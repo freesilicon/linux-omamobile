@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config GOOGLE_GXP_SCRATCHPAD
+	tristate "Google Tensor Aurora DSP (GXP) direct-mode scratchpad support"
+	depends on OF && HAS_DMA
+	depends on ARCH_EXYNOS || COMPILE_TEST
+	help
+	  Provides clean-room direct-mode (work_mode=direct) scratchpad
+	  provisioning and guarded DMA-coherent fallback for Google Tensor
+	  Aurora DSP (GXP) targets. Validates alignment, size bounds, and
+	  strict disjointness from protected TrustZone and MCU regions
+	  (gxp-secure-data-region and gxp-mcu-fw-region), while leaving
+	  default work_mode=mcu behavior untouched.
+
+	  See Documentation/devicetree/bindings/soc/google/google,gxp-aurora.yaml
+	  and drivers/soc/google/gxp/dts/gxp-direct-scratchpad.dtso.
+
+config GOOGLE_GXP_KUNIT_TEST
+	bool "KUnit tests for Google Tensor GXP direct-mode scratchpad" if !KUNIT_ALL_TESTS
+	depends on GOOGLE_GXP_SCRATCHPAD && KUNIT
+	default KUNIT_ALL_TESTS
+	help
+	  Enables KUnit tests covering DT-present scratchpad validation,
+	  guarded coherent fallback, protected-region overlap rejection,
+	  deterministic teardown, and work_mode=mcu no-op preservation.
+	  This tests direct-mode safety boundaries without requiring live DSP
+	  hardware or firmware blobs.

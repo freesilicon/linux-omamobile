@@ -1,0 +1,145 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/soc/google/google,gxp-aurora.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Google Tensor Aurora DSP (GXP) subsystem
+
+maintainers:
+  - Bobby Bones <saariuscrypto@gmail.com>
+
+description:
+  The Google Tensor Aurora DSP (GXP) accelerator exposes MMIO register banks,
+  mailbox apertures, LPM control registers, and reserved DDR firmware regions.
+
+  When operating in MCU mode (work_mode=mcu), the driver validates and loads
+  firmware into gxp-fw-region and gxp-mcu-fw-region while TrustZone preserves
+  gxp-secure-data-region. When operating in bare-metal direct mode
+  (work_mode=direct), the driver requires an unshared scratchpad/system-config
+  aperture via gxp-scratchpad-region (or a guarded coherent fallback if omitted).
+  gxp-scratchpad-region must remain strictly disjoint from gxp-secure-data-region,
+  gxp-mcu-fw-region, and gxp-fw-region.
+
+properties:
+  compatible:
+    enum:
+      - google,gxp-aurora
+      - google,gxp-mbu
+
+  reg:
+    minItems: 1
+    maxItems: 7
+
+  reg-names:
+    minItems: 1
+    items:
+      - const: aur
+      - const: core0_mba
+      - const: core1_mba
+      - const: mcu0_kmba
+      - const: mcu0_umba
+      - const: iif_mailbox
+      - const: lpm
+
+  interrupts:
+    minItems: 1
+    maxItems: 5
+
+  power-domains:
+    maxItems: 1
+
+  iommus:
+    maxItems: 1
+
+  dma-coherent: true
+
+  memory-region:
+    minItems: 1
+    maxItems: 4
+
+  gxp-fw-region:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description:
+      Reserved memory region for per-core Xtensa DSP firmware segments.
+
+  gxp-scratchpad-region:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description:
+      Optional reserved memory region for direct-mode host/DSP shared
+      configuration and handshake state. Must not overlap gxp-fw-region,
+      gxp-secure-data-region, or gxp-mcu-fw-region.
+
+  gxp-secure-data-region:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description:
+      TrustZone-protected reserved memory region excluded from non-secure
+      direct-mode scratchpad allocation and ELF PT_LOAD placement.
+
+  gxp-mcu-fw-region:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description:
+      Reserved memory region for MCU firmware and control tables.
+
+required:
+  - compatible
+  - reg
+  - reg-names
+  - interrupts
+  - gxp-fw-region
+
+additionalProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/interrupt-controller/arm-gic.h>
+
+    reserved-memory {
+        #address-cells = <1>;
+        #size-cells = <1>;
+        ranges;
+
+        gxp_scratchpad_reserved: gxp-scratchpad@a1300000 {
+            reg = <0xa1300000 0x00060000>;
+            no-map;
+        };
+
+        gxp_secure_data_reserved: gxp-secure-data@a1400000 {
+            reg = <0xa1400000 0x00900000>;
+            no-map;
+        };
+
+        gxp_fw_reserved: gxp-fw@a1d00000 {
+            reg = <0xa1d00000 0x00300000>;
+            no-map;
+        };
+
+        gxp_mcu_fw_reserved: gxp-mcu-fw@a2000000 {
+            reg = <0xa2000000 0x00400000>;
+            no-map;
+        };
+    };
+
+    soc {
+        #address-cells = <1>;
+        #size-cells = <1>;
+
+        gxp@8a0000 {
+            compatible = "google,gxp-aurora";
+            reg = <0x008a0000 0x00240000>,
+                  <0x004c0000 0x00001000>,
+                  <0x004e3000 0x00001000>,
+                  <0x00440000 0x00001000>,
+                  <0x00441000 0x00001000>,
+                  <0x00442000 0x00001000>,
+                  <0x00000000 0x00040000>;
+            reg-names = "aur", "core0_mba", "core1_mba", "mcu0_kmba",
+                        "mcu0_umba", "iif_mailbox", "lpm";
+            interrupts = <GIC_SPI 79 IRQ_TYPE_LEVEL_HIGH>,
+                         <GIC_SPI 82 IRQ_TYPE_LEVEL_HIGH>;
+            gxp-fw-region = <&gxp_fw_reserved>;
+            gxp-scratchpad-region = <&gxp_scratchpad_reserved>;
+            gxp-secure-data-region = <&gxp_secure_data_reserved>;
+            gxp-mcu-fw-region = <&gxp_mcu_fw_reserved>;
+        };
+    };
