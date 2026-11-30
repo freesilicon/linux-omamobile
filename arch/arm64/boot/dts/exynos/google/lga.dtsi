@@ -856,6 +856,27 @@
 		#thermal-sensor-cells = <1>;
 	};
 
+	gmc_freq: gmc-freq {
+		compatible = "google,lga-mem-fabric";
+		mboxes = <&goog_mba_cpm_iface>;
+		google,domain-name = "gmc";
+		google,lpcm-id = <0x25>;
+	};
+
+	memss_freq: memss-freq {
+		compatible = "google,lga-mem-fabric";
+		mboxes = <&goog_mba_cpm_iface>;
+		google,domain-name = "memss";
+		google,lpcm-id = <0x9>;
+	};
+
+	fabhbw_freq: fabhbw-freq {
+		compatible = "google,lga-mem-fabric";
+		mboxes = <&goog_mba_cpm_iface>;
+		google,domain-name = "fabhbw";
+		google,lpcm-id = <0x8>;
+	};
+
 	da9188mfd: pmic {
 		compatible = "google,da9188mfd";
 
@@ -2975,6 +2996,8 @@
 						<2 2 5>, <3 3 6>, <3 3 7>,
 						<4 4 8>, <4 4 9>, <5 5 10>,
 						<5 5 11>, <6 6 12>, <7 7 13>;
+			/* Efficiency knee: FABHBW 711 / MEMSS 800 / GMC 3148 MHz */
+			google,fabric-vote-min-levels = <0 1 2>;
 		};
 
 		gpu0: gpu@34f00000 {
