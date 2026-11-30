@@ -101,6 +101,18 @@ config ARM_GS201_MIF_DEVFREQ
 	  cluster asks for the MIF rate that goes with its frequency, and the
 	  GPU for the one that goes with its clock while it is powered.
 
+config ARM_GOOGLE_LGA_MEM_FABRIC_DEVFREQ
+	tristate "Google Laguna memory fabric DEVFREQ Driver"
+	depends on ARCH_EXYNOS || COMPILE_TEST
+	depends on GOOGLE_MBA_CPM_INTERFACE
+	select DEVFREQ_GOV_USERSPACE
+	help
+	  This adds a DEVFREQ driver for the Google Tensor G5 (Laguna) memory
+	  and interconnect fabric domains (GMC, MEMSS, and FABHBW). It
+	  discovers silicon-binned OPPs from CPM, reads live hardware
+	  frequencies over the LPCM mailbox service, and forwards PM QoS
+	  min/max frequency votes to CPM MIPM.
+
 config ARM_HISI_UNCORE_DEVFREQ
 	tristate "HiSilicon uncore DEVFREQ Driver"
 	depends on ACPI && ACPI_PPTT && PCC
