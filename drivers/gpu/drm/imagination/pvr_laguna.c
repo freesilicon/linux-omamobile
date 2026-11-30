@@ -64,10 +64,10 @@
 /* Core-logic power-on/off CSRs (verified in Stage G0 probe on mustang/rango). */
 #define PVR_LAGUNA_GPU_CTRL_POWER_OFF_ACK	BIT(0)
 
-static unsigned int laguna_cdm_tasks_stride = 2048U;
+static unsigned int laguna_cdm_tasks_stride;
 module_param_named(cdm_tasks_stride, laguna_cdm_tasks_stride, uint, 0644);
 MODULE_PARM_DESC(cdm_tasks_stride,
-		 "Volcanic CDM per-workgroup local/common-store task stride in bytes (default 2048; 0 disables)");
+		 "Volcanic CDM per-workgroup local/common-store task stride override in bytes (default 0 uses hardware dynamic allocation)");
 #define PVR_LAGUNA_GPU_CTRL_POWER_GATE_ACK	BIT(1)
 #define PVR_LAGUNA_GPU_CTRL_ACK_MASK		(PVR_LAGUNA_GPU_CTRL_POWER_OFF_ACK | \
 						 PVR_LAGUNA_GPU_CTRL_POWER_GATE_ACK)
@@ -3240,6 +3240,7 @@ static void pvr_laguna_devfreq_init(struct pvr_device *pvr_dev,
 	}
 
 	laguna->devfreq = df;
+	devfreq_suspend_device(df);
 
 	if (IS_ENABLED(CONFIG_DEVFREQ_THERMAL)) {
 		cooling = of_devfreq_cooling_register(dev->of_node, df);
@@ -3371,6 +3372,9 @@ static int pvr_laguna_power_on(struct pvr_device *pvr_dev)
 	pvr_laguna_slc_program_lut(pvr_dev);
 	pvr_laguna_mba_clear_irq(laguna);
 
+	if (laguna->devfreq)
+		devfreq_resume_device(laguna->devfreq);
+
 	return 0;
 }
 
@@ -3386,6 +3390,9 @@ static int pvr_laguna_power_off(struct pvr_device *pvr_dev)
 			     "Skipping Laguna power-off while FW is wedged\n");
 		return -EIO;
 	}
+
+	if (laguna->devfreq)
+		devfreq_suspend_device(laguna->devfreq);
 
 	pvr_laguna_mba_clear_irq(laguna);
 	pvr_laguna_core_logic_power_off(laguna);
