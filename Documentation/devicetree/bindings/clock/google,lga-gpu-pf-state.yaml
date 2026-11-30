@@ -46,12 +46,25 @@ properties:
   google,pf-state-rates:
     $ref: /schemas/types.yaml#/definitions/uint32-matrix
     description: |
-      Per-PF-state fabric vote tuples (v0, v1, v2) ordered by PF level.
+      Per-PF-state fabric vote tuples (fabhbw, memss, gmc) ordered by PF level,
+      where level 0 is the highest frequency operating point.
     items:
       items:
-        - description: Fabric vote field 0
-        - description: Fabric vote field 1
-        - description: Fabric vote field 2
+        - description: FABHBW PF-state level
+        - description: MEMSS PF-state level
+        - description: GMC PF-state level
+
+  google,fabric-vote-min-levels:
+    $ref: /schemas/types.yaml#/definitions/uint32-array
+    description: |
+      Optional minimum numeric PF-state level clamps (fabhbw, memss, gmc)
+      applied to the GPU fabric vote. Because level 0 is the highest frequency
+      operating point, non-zero values cap the maximum bus OPP requested by the
+      GPU to an efficiency knee while preserving lower votes at idle states.
+    items:
+      - description: Minimum FABHBW PF-state level (0 = uncapped)
+      - description: Minimum MEMSS PF-state level (0 = uncapped)
+      - description: Minimum GMC PF-state level (0 = uncapped)
 
 required:
   - compatible
